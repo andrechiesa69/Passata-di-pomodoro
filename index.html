@@ -122,20 +122,6 @@ html, body {
 /* il body deve restare trasparente: la fotocamera di MindAR sta dietro (z-index negativo) */
 body { background: transparent; }
 
-#scan-hint .frame img {
-  position: absolute;
-  inset: 4%;
-  width: 92%;
-  height: 92%;
-  object-fit: cover;
-  object-position: top;
-  border-radius: 6px;
-  opacity: 0.32;
-  filter: drop-shadow(0 0 6px rgba(0, 0, 0, 0.4));
-  animation: ghost 2.4s ease-in-out infinite;
-}
-@keyframes ghost { 50% { opacity: 0.18; } }
-
 #scan-hint .frame span {
   position: absolute;
   width: 34px;
@@ -462,8 +448,17 @@ body { background: transparent; }
     var arStarted = false;
     scene.addEventListener('arReady', function () { arStarted = true; });
 
+    // nasconde subito video, logo, prodotti e pulsanti finché la pagina non viene inquadrata di nuovo
+    function hideAnchors() {
+      document.querySelectorAll('[mindar-image-target]').forEach(function (el) {
+        var c = el.components['mindar-image-target'];
+        if (c) c.updateWorldMatrix(null);
+      });
+    }
+
     function resumeCamera() {
       if (!arStarted) return;
+      hideAnchors();
       var sys = scene.systems['mindar-image-system'];
       var cam = sys.video;
       var stream = cam && cam.srcObject;
@@ -477,7 +472,7 @@ body { background: transparent; }
       hint.classList.remove('hidden');
     }
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) video.pause();
+      if (document.hidden) { video.pause(); if (arStarted) hideAnchors(); }
       else setTimeout(resumeCamera, 300);
     });
     window.addEventListener('pageshow', function (e) {
@@ -507,7 +502,7 @@ body { background: transparent; }
 
   <!-- Suggerimento di scansione -->
   <div id="scan-hint" class="hidden">
-    <div class="frame"><img src="poster.jpg" alt=""><span></span><span></span><span></span><span></span></div>
+    <div class="frame"><span></span><span></span><span></span><span></span></div>
     <p>Inquadra questa pagina</p>
   </div>
 
