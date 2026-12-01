@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#b00e1e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Pomì · O Così. O Pomì.</title>
+  <link rel="icon" type="image/png" href="icon.png">
+  <link rel="apple-touch-icon" href="icon.png">
+  <style>
+:root {
+  --red: #c8102e;
+  --red-dark: #9e0b1f;
+  --cream: #fff8f2;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
+#pomi-video {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  /* niente display:none: su iOS il video deve restare nel DOM per aggiornare la texture */
+}
+
+.hidden { display: none !important; }
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+  background: radial-gradient(120% 90% at 50% 10%, #e0283f 0%, var(--red) 40%, var(--red-dark) 100%);
+}
+
+.start-card {
+  width: 100%;
+  max-width: 360px;
+  text-align: center;
+  color: #fff;
+}
+
+.brand {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 900;
+  font-size: 40px;
+  letter-spacing: -0.5px;
+  line-height: 1.1;
+  margin-bottom: 18px;
+}
+.brand span { display: block; }
+
+.start-card p {
+  font-size: 17px;
+  line-height: 1.45;
+  margin: 0 0 28px;
+  opacity: 0.95;
+}
+
+.start-card button {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--red);
+  font-weight: 800;
+  font-size: 18px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  padding: 16px 42px;
+  min-width: 220px;
+  box-shadow: 0 8px 24px rgba(60, 0, 0, 0.35);
+  cursor: pointer;
+}
+.start-card button:disabled { opacity: 0.7; }
+.start-card button:active { transform: scale(0.97); }
+
+.start-card small {
+  display: block;
+  margin-top: 16px;
+  font-size: 13px;
+  opacity: 0.75;
+}
+
+/* Suggerimento di scansione */
+#scan-hint {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+#scan-hint .frame {
+  position: relative;
+  width: min(62vw, 46vh);
+  aspect-ratio: 330 / 585;
+}
+#scan-hint .frame span {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  border: 4px solid #fff;
+  filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.5));
+  animation: pulse 1.6s ease-in-out infinite;
+}
+#scan-hint .frame span:nth-child(1) { top: 0; left: 0; border-right: 0; border-bottom: 0; border-top-left-radius: 10px; }
+#scan-hint .frame span:nth-child(2) { top: 0; right: 0; border-left: 0; border-bottom: 0; border-top-right-radius: 10px; }
+#scan-hint .frame span:nth-child(3) { bottom: 0; left: 0; border-right: 0; border-top: 0; border-bottom-left-radius: 10px; }
+#scan-hint .frame span:nth-child(4) { bottom: 0; right: 0; border-left: 0; border-top: 0; border-bottom-right-radius: 10px; }
+#scan-hint p {
+  margin-top: 18px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+}
+@keyframes pulse { 50% { opacity: 0.45; transform: scale(0.96); } }
+
+#sound-btn {
+  position: fixed;
+  z-index: 15;
+  top: calc(14px + env(safe-area-inset-top));
+  right: 14px;
+  width: 46px;
+  height: 46px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 20px;
+  line-height: 46px;
+  padding: 0;
+}
+
+/* Nasconde l'interfaccia predefinita di MindAR, se presente */
+.mindar-ui-overlay { display: none !important; }
+  </style>
+
+  <!-- A-Frame 1.5.0 + MindAR 1.2.5: file nella stessa cartella di index.html -->
+  <script src="aframe-1.5.0.min.js"></script>
+  <script src="mindar-image-aframe-1.2.5.prod.js"></script>
+  <script>
+/* Pomì WebAR — MindAR + A-Frame
+ * Flusso: tocco "Inizia" -> camera -> pagina riconosciuta -> video (la passata copre i prodotti)
+ *         -> entra il logo "O Pomì." -> carosello prodotti in loop -> pulsanti cliccabili.
+ */
+(function () {
+  'use strict';
+
+  // ---------- Configurazione ----------
+  var CONFIG = {
+    targetHeight: 585 / 330,     // proporzioni della pagina target (larghezza = 1)
+    videoCoverage: 858 / 958,    // il video copre il 89.6% superiore della pagina
+    revealAt: 6.35,              // secondi del video: prodotti completamente coperti
+    logoDuration: 0.8,
+    carouselDelay: 0.55,
+    buttonsDelay: 1.15,
+    buttonStagger: 0.12,
+    card: { size: 0.44, spacing: 0.47, speed: 0.11 }, // unità = larghezza pagina, velocità al secondo
+    products: ['#p1', '#p2', '#p3', '#p4', '#p5', '#p6', '#p7', '#p8']
+  };
+
+  var THREE = AFRAME.THREE;
+
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function easeOutCubic(t) { t = clamp(t, 0, 1); return 1 - Math.pow(1 - t, 3); }
+  function easeOutBack(t) {
+    t = clamp(t, 0, 1);
+    var c1 = 1.70158, c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  }
+  function setOpacity(el, o) {
+    var mesh = el.getObject3D('mesh');
+    if (!mesh) return;
+    mesh.material.opacity = o;
+    mesh.visible = o > 0.001;
+  }
+
+  // ---------- Piano video con sfumatura in basso ----------
+  AFRAME.registerComponent('pomi-video', {
+    schema: { video: { type: 'selector' } },
+    init: function () {
+      var video = this.data.video;
+      var h = CONFIG.targetHeight * CONFIG.videoCoverage;
+
+      var tex = new THREE.VideoTexture(video);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.generateMipmaps = false;
+
+      // alphaMap: opaco, con gli ultimi 6% che sfumano nella pagina reale
+      var c = document.createElement('canvas');
+      c.width = 4; c.height = 256;
+      var g = c.getContext('2d');
+      var grd = g.createLinearGradient(0, 0, 0, 256);
+      grd.addColorStop(0, '#fff');
+      grd.addColorStop(0.94, '#fff');
+      grd.addColorStop(1, '#000');
+      g.fillStyle = grd; g.fillRect(0, 0, 4, 256);
+      var alpha = new THREE.CanvasTexture(c);
+
+      var mat = new THREE.MeshBasicMaterial({ map: tex, alphaMap: alpha, transparent: true, depthWrite: false });
+      var mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, h), mat);
+      mesh.position.y = CONFIG.targetHeight / 2 - h / 2;   // allineato al bordo superiore della pagina
+      mesh.renderOrder = 0;
+      this.el.setObject3D('mesh', mesh);
+    }
+  });
+
+  // ---------- Esperienza: tempi, carosello, pulsanti ----------
+  AFRAME.registerComponent('pomi-experience', {
+    init: function () {
+      var self = this;
+      this.video = document.getElementById('pomi-video');
+      this.logo = document.getElementById('logo');
+      this.bar = document.getElementById('bar');
+      this.buttons = ['btn-prodotti', 'btn-ricette', 'btn-foodservice'].map(function (id) {
+        return document.getElementById(id);
+      });
+      this.found = false;
+      this.revealed = false;
+      this.ui = 0;        // secondi trascorsi dalla rivelazione (avanza solo con pagina inquadrata)
+      this.offset = 0;
+
+      this.buildCarousel();
+
+      this.el.addEventListener('targetFound', function () { self.onFound(); });
+      this.el.addEventListener('targetLost', function () { self.onLost(); });
+
+      this.buttons.forEach(function (btn) {
+        btn.addEventListener('click', function () { self.onButton(btn); });
+      });
+
+      // opacità iniziale 0 quando le mesh sono pronte
+      [this.logo, this.bar].concat(this.buttons).forEach(function (el) {
+        if (el.getObject3D('mesh')) setOpacity(el, 0);
+        else el.addEventListener('object3dset', function () { setOpacity(el, 0); }, { once: true });
+      });
+    },
+
+    buildCarousel: function () {
+      var group = document.getElementById('carousel').object3D;
+      var loader = new THREE.TextureLoader();
+      var geo = new THREE.PlaneGeometry(CONFIG.card.size, CONFIG.card.size);
+      this.cards = CONFIG.products.map(function (sel, i) {
+        var img = document.querySelector(sel);
+        var tex = loader.load(img.getAttribute('src'));
+        tex.colorSpace = THREE.SRGBColorSpace;
+        var mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false });
+        var m = new THREE.Mesh(geo, mat);
+        m.visible = false;
+        group.add(m);
+        return { mesh: m, base: i * CONFIG.card.spacing };
+      });
+      this.loopLength = CONFIG.products.length * CONFIG.card.spacing;
+    },
+
+    onFound: function () {
+      this.found = true;
+      document.getElementById('scan-hint').classList.add('hidden');
+      var v = this.video;
+      if (!v.ended && v.currentTime < v.duration - 0.05) {
+        var p = v.play();
+        if (p && p.catch) p.catch(function () { v.muted = true; v.play().catch(function () {}); });
+      }
+    },
+
+    onLost: function () {
+      this.found = false;
+      document.getElementById('scan-hint').classList.remove('hidden');
+      this.video.pause();
+    },
+
+    onButton: function (btn) {
+      if (!this.found || this.ui < CONFIG.buttonsDelay + 0.3) return; // non ancora visibili
+      var url = btn.getAttribute('data-url');
+      btn.object3D.scale.set(0.9, 0.9, 1);
+      setTimeout(function () { btn.object3D.scale.set(1, 1, 1); }, 140);
+      var w = window.open(url, '_blank', 'noopener');
+      if (!w) window.location.href = url;   // fallback se il popup è bloccato
+    },
+
+    tick: function (t, dtMs) {
+      if (!this.found) return;
+      var dt = Math.min(dtMs || 16, 100) / 1000;
+
+      if (!this.revealed && this.video.currentTime >= CONFIG.revealAt) this.revealed = true;
+      if (!this.revealed) return;
+      this.ui += dt;
+      var u = this.ui;
+
+      // Logo: entra da destra con un piccolo rimbalzo
+      var lp = u / CONFIG.logoDuration;
+      var lo = this.logo.object3D;
+      lo.position.x = 0.215 + (1 - easeOutBack(lp)) * 0.45;
+      var ls = 0.75 + 0.25 * easeOutBack(lp);
+      lo.scale.set(ls, ls, 1);
+      setOpacity(this.logo, easeOutCubic(lp * 1.6));
+
+      // Carosello orizzontale in loop
+      var ca = easeOutCubic((u - CONFIG.carouselDelay) / 0.7);
+      this.offset += CONFIG.card.speed * dt;
+      var L = this.loopLength;
+      for (var i = 0; i < this.cards.length; i++) {
+        var c = this.cards[i];
+        var x = c.base - this.offset;
+        x = ((x % L) + L) % L - L / 2;           // avvolgimento
+        var edge = clamp((0.62 - Math.abs(x)) / 0.22, 0, 1);
+        var o = edge * ca;
+        var s = (0.85 + 0.15 * ca) * (1 + 0.12 * clamp(1 - Math.abs(x) / 0.5, 0, 1));
+        c.mesh.position.set(x, (1 - ca) * -0.06, Math.abs(x) < 0.25 ? 0.002 : 0);
+        c.mesh.scale.set(s, s, 1);
+        c.mesh.material.opacity = o;
+        c.mesh.visible = o > 0.001;
+      }
+
+      // Barra + pulsanti
+      var ba = easeOutCubic((u - CONFIG.buttonsDelay + 0.15) / 0.6);
+      setOpacity(this.bar, ba);
+      for (var b = 0; b < this.buttons.length; b++) {
+        var bp = easeOutBack((u - CONFIG.buttonsDelay - b * CONFIG.buttonStagger) / 0.55);
+        var bo = this.buttons[b].object3D;
+        bo.position.y = -0.8 - (1 - bp) * 0.06;
+        setOpacity(this.buttons[b], clamp(bp, 0, 1));
+      }
+    }
+  });
+
+  // ---------- Avvio (gesto utente richiesto da iOS/Android) ----------
+  document.addEventListener('DOMContentLoaded', function () {
+    var scene = document.querySelector('a-scene');
+    var startBtn = document.getElementById('start-btn');
+    var startScreen = document.getElementById('start-screen');
+    var hint = document.getElementById('scan-hint');
+    var soundBtn = document.getElementById('sound-btn');
+    var video = document.getElementById('pomi-video');
+
+    function ready() { startBtn.disabled = false; startBtn.textContent = 'Inizia'; }
+    if (scene.hasLoaded) ready(); else scene.addEventListener('loaded', ready);
+
+    startBtn.addEventListener('click', function () {
+      startBtn.disabled = true;
+      startBtn.textContent = 'Avvio fotocamera…';
+
+      // Sblocca il video con audio dentro il gesto dell'utente
+      video.muted = false;
+      var p = video.play();
+      if (p && p.then) {
+        p.then(function () { video.pause(); video.currentTime = 0; })
+         .catch(function () { video.muted = true; });
+      }
+
+      scene.systems['mindar-image-system'].start();
+    });
+
+    scene.addEventListener('arReady', function () {
+      startScreen.classList.add('hidden');
+      hint.classList.remove('hidden');
+      soundBtn.classList.remove('hidden');
+      soundBtn.textContent = video.muted ? '🔇' : '🔊';
+    });
+
+    scene.addEventListener('arError', function () {
+      startScreen.classList.add('hidden');
+      document.getElementById('error-screen').classList.remove('hidden');
+    });
+
+    soundBtn.addEventListener('click', function () {
+      video.muted = !video.muted;
+      soundBtn.textContent = video.muted ? '🔇' : '🔊';
+    });
+
+    // Torna dall'apertura di un link: riprende il video se serve
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) video.pause();
+    });
+  });
+})();
+  </script>
+</head>
+<body>
+
+  <!-- Schermata iniziale: il tocco sblocca camera, video e audio su iOS/Android -->
+  <div id="start-screen" class="overlay">
+    <div class="start-card">
+      <div class="brand">O Così. <span>O Pomì.</span></div>
+      <p>Inquadra la pagina Pomì con la fotocamera<br>e guarda cosa succede.</p>
+      <button id="start-btn" type="button" disabled>Caricamento…</button>
+      <small>Serve il permesso di usare la fotocamera.</small>
+    </div>
+  </div>
+
+  <!-- Suggerimento di scansione -->
+  <div id="scan-hint" class="hidden">
+    <div class="frame"><span></span><span></span><span></span><span></span></div>
+    <p>Inquadra tutta la pagina</p>
+  </div>
+
+  <!-- Errore (fotocamera negata / browser non supportato) -->
+  <div id="error-screen" class="overlay hidden">
+    <div class="start-card">
+      <div class="brand">Ops!</div>
+      <p id="error-text">Non riesco ad accedere alla fotocamera.</p>
+      <button type="button" onclick="location.reload()">Riprova</button>
+    </div>
+  </div>
+
+  <!-- Video fuori da <a-assets>: su iOS il preload parte solo dopo il tocco,
+       così la scena non resta bloccata in caricamento -->
+  <video id="pomi-video" src="pomi-video.mp4" poster="poster.jpg"
+         preload="auto" playsinline webkit-playsinline muted crossorigin="anonymous"></video>
+
+  <button id="sound-btn" class="hidden" type="button" aria-label="Audio">🔊</button>
+
+  <a-scene
+    mindar-image="imageTargetSrc: targets.mind; autoStart: false; uiLoading: no; uiScanning: no; uiError: no; filterMinCF: 0.0001; filterBeta: 0.001; missTolerance: 6; warmupTolerance: 3"
+    color-space="sRGB"
+    renderer="colorManagement: true; antialias: true; alpha: true; precision: mediump"
+    vr-mode-ui="enabled: false"
+    device-orientation-permission-ui="enabled: false"
+    loading-screen="enabled: false">
+
+    <a-assets timeout="20000">
+      <img id="img-logo" src="logo.png" crossorigin="anonymous">
+      <img id="img-bar" src="bar.png" crossorigin="anonymous">
+      <img id="img-btn-prodotti" src="btn-prodotti.png" crossorigin="anonymous">
+      <img id="img-btn-ricette" src="btn-ricette.png" crossorigin="anonymous">
+      <img id="img-btn-foodservice" src="btn-foodservice.png" crossorigin="anonymous">
+      <img id="p1" src="prodotto-bottiglia-passata.png" crossorigin="anonymous">
+      <img id="p2" src="prodotto-ketchup.png" crossorigin="anonymous">
+      <img id="p3" src="prodotto-passata-bio-pomodoro.png" crossorigin="anonymous">
+      <img id="p4" src="prodotto-passata-rustica.png" crossorigin="anonymous">
+      <img id="p5" src="prodotto-polpa-bio-pomodoro.png" crossorigin="anonymous">
+      <img id="p6" src="prodotto-polpa-fine-datterino.png" crossorigin="anonymous">
+      <img id="p7" src="prodotto-polpa-fine.png" crossorigin="anonymous">
+      <img id="p8" src="prodotto-pomodoro-a-cubetti.png" crossorigin="anonymous">
+    </a-assets>
+
+    <a-camera position="0 0 0" look-controls="enabled: false"
+              cursor="fuse: false; rayOrigin: mouse"
+              raycaster="far: 10000; objects: .clickable"></a-camera>
+
+    <!-- Il target è largo 1 unità; altezza = 585/330 = 1.7727 -->
+    <a-entity id="target" mindar-image-target="targetIndex: 0" pomi-experience>
+
+      <!-- Video della passata (copre la pagina, sfuma in basso) -->
+      <a-entity id="video-plane" pomi-video="video: #pomi-video"></a-entity>
+
+      <!-- Logo "O Pomì." che entra dopo la copertura -->
+      <a-plane id="logo" class="ui" src="#img-logo" width="0.55" height="0.1425"
+               position="0.215 0.8 0.02"
+               material="shader: flat; transparent: true; opacity: 0; alphaTest: 0.01; depthWrite: false"></a-plane>
+
+      <!-- Carosello prodotti (creato da app.js) -->
+      <a-entity id="carousel" position="0 -0.08 0.03"></a-entity>
+
+      <!-- Barra inferiore + pulsanti -->
+      <a-plane id="bar" class="ui" src="#img-bar" width="1.04" height="0.3"
+               position="0 -0.737 0.035"
+               material="shader: flat; transparent: true; opacity: 0; depthWrite: false"></a-plane>
+
+      <a-plane id="btn-prodotti" class="ui clickable" data-url="https://www.pomionline.it/it/prodotti/"
+               src="#img-btn-prodotti" width="0.315" height="0.09975" position="-0.33 -0.8 0.04"
+               material="shader: flat; transparent: true; opacity: 0; alphaTest: 0.01; depthWrite: false"></a-plane>
+      <a-plane id="btn-ricette" class="ui clickable" data-url="https://www.pomionline.it/it/ricette/"
+               src="#img-btn-ricette" width="0.315" height="0.09975" position="0 -0.8 0.04"
+               material="shader: flat; transparent: true; opacity: 0; alphaTest: 0.01; depthWrite: false"></a-plane>
+      <a-plane id="btn-foodservice" class="ui clickable" data-url="https://www.pomionline.it/it/food-service/"
+               src="#img-btn-foodservice" width="0.315" height="0.09975" position="0.33 -0.8 0.04"
+               material="shader: flat; transparent: true; opacity: 0; alphaTest: 0.01; depthWrite: false"></a-plane>
+    </a-entity>
+  </a-scene>
+</body>
+</html>
