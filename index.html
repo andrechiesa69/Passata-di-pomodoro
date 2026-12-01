@@ -267,10 +267,21 @@ body { background: transparent; }
         btn.addEventListener('click', function () { self.onButton(btn); });
       });
 
-      // opacità iniziale 0 quando le mesh sono pronte
+      // Logo, fascia e pulsanti: stesso tipo di materiale dei prodotti
+      // (texture 1024x256 / 512x256 caricate con TextureLoader: si vedono uguali su iOS e Android)
+      var loader = new THREE.TextureLoader();
+      var textures = { 'logo': '#img-logo', 'bar': '#img-bar', 'btn-prodotti': '#img-btn-prodotti',
+                       'btn-ricette': '#img-btn-ricette', 'btn-foodservice': '#img-btn-foodservice' };
       [this.logo, this.bar].concat(this.buttons).forEach(function (el) {
-        if (el.getObject3D('mesh')) setOpacity(el, 0);
-        else el.addEventListener('object3dset', function () { setOpacity(el, 0); }, { once: true });
+        var tex = loader.load(document.querySelector(textures[el.id]).getAttribute('src'));
+        tex.colorSpace = THREE.SRGBColorSpace;
+        var apply = function () {
+          var mesh = el.getObject3D('mesh');
+          mesh.material = new THREE.MeshBasicMaterial({ map: tex, color: 0xffffff, transparent: true,
+                                                        opacity: 0, depthWrite: false });
+          mesh.visible = false;
+        };
+        if (el.getObject3D('mesh')) apply(); else el.addEventListener('object3dset', apply, { once: true });
       });
     },
 
@@ -557,27 +568,19 @@ body { background: transparent; }
       <a-entity id="video-plane" pomi-video="video: #pomi-video"></a-entity>
 
       <!-- Logo "O Pomì." che entra dopo la copertura -->
-      <a-plane id="logo" class="ui" src="#img-logo" width="0.62" height="0.1606"
-               position="0.2 0.49 0.02"
-               material="shader: flat; transparent: true; opacity: 0; alphaTest: 0.01; depthWrite: false"></a-plane>
+      <a-plane id="logo" class="ui" width="0.62" height="0.1606"
+               position="0.2 0.49 0.02"></a-plane>
 
       <!-- Carosello prodotti (creato da app.js) -->
       <a-entity id="carousel" position="0 -0.06 0.03"></a-entity>
 
       <!-- Barra inferiore + pulsanti -->
-      <a-plane id="bar" class="ui" src="#img-bar" width="1.04" height="0.56"
-               position="0 -0.606 0.035"
-               material="shader: flat; transparent: true; opacity: 0; depthWrite: false"></a-plane>
+      <a-plane id="bar" class="ui" width="1.04" height="0.56"
+               position="0 -0.606 0.035"></a-plane>
 
-      <a-plane id="btn-prodotti" class="ui clickable" data-url="https://www.pomionline.it/it/prodotti/"
-               src="#img-btn-prodotti" width="0.46" height="0.1457" position="-0.24 -0.635 0.04"
-               material="shader: flat; transparent: true; opacity: 0; alphaTest: 0.01; depthWrite: false"></a-plane>
-      <a-plane id="btn-ricette" class="ui clickable" data-url="https://www.pomionline.it/it/ricette/"
-               src="#img-btn-ricette" width="0.46" height="0.1457" position="0.24 -0.635 0.04"
-               material="shader: flat; transparent: true; opacity: 0; alphaTest: 0.01; depthWrite: false"></a-plane>
-      <a-plane id="btn-foodservice" class="ui clickable" data-url="https://www.pomionline.it/it/food-service/"
-               src="#img-btn-foodservice" width="0.46" height="0.1457" position="0 -0.79 0.04"
-               material="shader: flat; transparent: true; opacity: 0; alphaTest: 0.01; depthWrite: false"></a-plane>
+      <a-plane id="btn-prodotti" class="ui clickable" data-url="https://www.pomionline.it/it/prodotti/" width="0.46" height="0.1457" position="-0.24 -0.635 0.04"></a-plane>
+      <a-plane id="btn-ricette" class="ui clickable" data-url="https://www.pomionline.it/it/ricette/" width="0.46" height="0.1457" position="0.24 -0.635 0.04"></a-plane>
+      <a-plane id="btn-foodservice" class="ui clickable" data-url="https://www.pomionline.it/it/food-service/" width="0.46" height="0.1457" position="0 -0.79 0.04"></a-plane>
     </a-entity>
   </a-scene>
 </body>
