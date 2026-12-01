@@ -157,6 +157,83 @@ html, body {
 
 /* Nasconde l'interfaccia predefinita di MindAR, se presente */
 .mindar-ui-overlay { display: none !important; }
+
+/* Visualizzatore delle pagine Pomì */
+#web-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  animation: wv-in 0.28s ease-out;
+}
+@keyframes wv-in { from { transform: translateY(24px); opacity: 0; } }
+.wv-bar {
+  flex: 0 0 auto;
+  padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
+  background: var(--red);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+#wv-back {
+  appearance: none;
+  width: 100%;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--red);
+  font-weight: 800;
+  font-size: 16px;
+  padding: 13px 18px;
+  box-shadow: 0 4px 12px rgba(60, 0, 0, 0.3);
+  cursor: pointer;
+}
+#wv-back:active { transform: scale(0.98); }
+.wv-body {
+  position: relative;
+  flex: 1 1 auto;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+#wv-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+}
+.wv-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: #888;
+  font-size: 15px;
+}
+.wv-loading span {
+  width: 34px;
+  height: 34px;
+  border: 4px solid #eee;
+  border-top-color: var(--red);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+#wv-open {
+  flex: 0 0 auto;
+  display: block;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  text-align: center;
+  font-size: 13px;
+  color: #666;
+  background: #f6f6f6;
+  border-top: 1px solid #e6e6e6;
+  text-decoration: none;
+}
   </style>
 
   <!-- A-Frame 1.5.0 + MindAR 1.2.5: file nella stessa cartella di index.html -->
@@ -179,7 +256,7 @@ html, body {
     carouselDelay: 0.55,
     buttonsDelay: 1.15,
     buttonStagger: 0.12,
-    card: { size: 0.44, spacing: 0.47, speed: 0.11 }, // unità = larghezza pagina, velocità al secondo
+    card: { size: 0.5, spacing: 0.44, speed: 0.11 }, // unità = larghezza pagina, velocità al secondo
     products: ['#p1', '#p2', '#p3', '#p4', '#p5', '#p6', '#p7', '#p8']
   };
 
@@ -277,12 +354,23 @@ html, body {
         return { mesh: m, base: i * CONFIG.card.spacing };
       });
       this.loopLength = CONFIG.products.length * CONFIG.card.spacing;
+
+      // I prodotti vengono "tagliati" sui bordi sinistro e destro della pagina
+      this.localClip = [new THREE.Plane(new THREE.Vector3(1, 0, 0), 0.5),
+                        new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0.5)];
+      this.worldClip = [new THREE.Plane(), new THREE.Plane()];
+      var clip = this.worldClip;
+      this.cards.forEach(function (c) { c.mesh.material.clippingPlanes = clip; });
+      var sceneEl = this.el.sceneEl;
+      var enable = function () { sceneEl.renderer.localClippingEnabled = true; };
+      if (sceneEl.renderer) enable(); else sceneEl.addEventListener('renderstart', enable);
     },
 
     onFound: function () {
       this.found = true;
       document.getElementById('scan-hint').classList.add('hidden');
       var v = this.video;
+      if (window.PomiViewer && window.PomiViewer.isOpen()) return;   // pagina del sito aperta: niente video
       if (!v.ended && v.currentTime < v.duration - 0.05) {
         var p = v.play();
         if (p && p.catch) p.catch(function () { v.muted = true; v.play().catch(function () {}); });
@@ -291,7 +379,7 @@ html, body {
 
     onLost: function () {
       this.found = false;
-      document.getElementById('scan-hint').classList.remove('hidden');
+      if (!window.PomiViewer.isOpen()) document.getElementById('scan-hint').classList.remove('hidden');
       this.video.pause();
     },
 
@@ -300,8 +388,7 @@ html, body {
       var url = btn.getAttribute('data-url');
       btn.object3D.scale.set(0.9, 0.9, 1);
       setTimeout(function () { btn.object3D.scale.set(1, 1, 1); }, 140);
-      var w = window.open(url, '_blank', 'noopener');
-      if (!w) window.location.href = url;   // fallback se il popup è bloccato
+      window.PomiViewer.open(url);         // pagina dentro l'esperienza, con "Torna alla realtà aumentata"
     },
 
     tick: function (t, dtMs) {
@@ -310,18 +397,24 @@ html, body {
 
       if (!this.revealed && this.video.currentTime >= CONFIG.revealAt) this.revealed = true;
       if (!this.revealed) return;
+      if (this.logoX === undefined) {       // posizioni finali lette da index.html
+        this.logoX = this.logo.getAttribute('position').x;
+        this.btnY = this.buttons.map(function (b) { return b.getAttribute('position').y; });
+      }
       this.ui += dt;
       var u = this.ui;
 
       // Logo: entra da destra con un piccolo rimbalzo
       var lp = u / CONFIG.logoDuration;
       var lo = this.logo.object3D;
-      lo.position.x = 0.215 + (1 - easeOutBack(lp)) * 0.45;
+      lo.position.x = this.logoX + (1 - easeOutBack(lp)) * 0.45;
       var ls = 0.75 + 0.25 * easeOutBack(lp);
       lo.scale.set(ls, ls, 1);
       setOpacity(this.logo, easeOutCubic(lp * 1.6));
 
-      // Carosello orizzontale in loop
+      // Carosello orizzontale in loop (piani di taglio agganciati alla pagina)
+      this.el.object3D.updateMatrixWorld();
+      for (var k = 0; k < 2; k++) this.worldClip[k].copy(this.localClip[k]).applyMatrix4(this.el.object3D.matrixWorld);
       var ca = easeOutCubic((u - CONFIG.carouselDelay) / 0.7);
       this.offset += CONFIG.card.speed * dt;
       var L = this.loopLength;
@@ -329,7 +422,7 @@ html, body {
         var c = this.cards[i];
         var x = c.base - this.offset;
         x = ((x % L) + L) % L - L / 2;           // avvolgimento
-        var edge = clamp((0.62 - Math.abs(x)) / 0.22, 0, 1);
+        var edge = clamp((0.62 - Math.abs(x)) / 0.12, 0, 1);
         var o = edge * ca;
         var s = (0.85 + 0.15 * ca) * (1 + 0.12 * clamp(1 - Math.abs(x) / 0.5, 0, 1));
         c.mesh.position.set(x, (1 - ca) * -0.06, Math.abs(x) < 0.25 ? 0.002 : 0);
@@ -344,7 +437,7 @@ html, body {
       for (var b = 0; b < this.buttons.length; b++) {
         var bp = easeOutBack((u - CONFIG.buttonsDelay - b * CONFIG.buttonStagger) / 0.55);
         var bo = this.buttons[b].object3D;
-        bo.position.y = -0.8 - (1 - bp) * 0.06;
+        bo.position.y = this.btnY[b] - (1 - bp) * 0.06;
         setOpacity(this.buttons[b], clamp(bp, 0, 1));
       }
     }
@@ -388,6 +481,42 @@ html, body {
       startScreen.classList.add('hidden');
       document.getElementById('error-screen').classList.remove('hidden');
     });
+
+    // ---------- Visualizzatore pagine Pomì ----------
+    var viewer = document.getElementById('web-viewer');
+    var frame = document.getElementById('wv-frame');
+    var openLink = document.getElementById('wv-open');
+    var loading = viewer.querySelector('.wv-loading');
+    var wasMuted = video.muted;
+
+    window.PomiViewer = {
+      isOpen: function () { return !viewer.classList.contains('hidden'); },
+      open: function (url) {
+        wasMuted = video.muted;
+        video.pause();
+        loading.classList.remove('hidden');
+        frame.src = url;
+        openLink.href = url;
+        viewer.classList.remove('hidden');
+        viewer.setAttribute('aria-hidden', 'false');
+        hint.classList.add('hidden');
+        soundBtn.classList.add('hidden');
+      },
+      close: function () {
+        viewer.classList.add('hidden');
+        viewer.setAttribute('aria-hidden', 'true');
+        frame.src = 'about:blank';
+        soundBtn.classList.remove('hidden');
+        video.muted = wasMuted;
+        var exp = document.getElementById('target').components['pomi-experience'];
+        if (exp && !exp.found) hint.classList.remove('hidden');
+        else if (exp && exp.found && !video.ended && video.currentTime < video.duration - 0.05) video.play().catch(function () {});
+      }
+    };
+    frame.addEventListener('load', function () {
+      if (frame.src && frame.src !== 'about:blank') loading.classList.add('hidden');
+    });
+    document.getElementById('wv-back').addEventListener('click', function () { window.PomiViewer.close(); });
 
     soundBtn.addEventListener('click', function () {
       video.muted = !video.muted;
@@ -434,6 +563,18 @@ html, body {
   <video id="pomi-video" src="pomi-video.mp4" poster="poster.jpg"
          preload="auto" playsinline webkit-playsinline muted crossorigin="anonymous"></video>
 
+  <!-- Pagine del sito Pomì aperte dentro l'esperienza, con ritorno all'AR -->
+  <div id="web-viewer" class="hidden" aria-hidden="true">
+    <div class="wv-bar">
+      <button id="wv-back" type="button">&#8592; Torna alla realtà aumentata</button>
+    </div>
+    <div class="wv-body">
+      <div class="wv-loading"><span></span>Caricamento…</div>
+      <iframe id="wv-frame" title="Pomì" allow="fullscreen; autoplay; clipboard-write"></iframe>
+    </div>
+    <a id="wv-open" href="#" target="_blank" rel="noopener">La pagina non si vede? Aprila nel browser &#8599;</a>
+  </div>
+
   <button id="sound-btn" class="hidden" type="button" aria-label="Audio">🔊</button>
 
   <a-scene
@@ -471,26 +612,26 @@ html, body {
       <a-entity id="video-plane" pomi-video="video: #pomi-video"></a-entity>
 
       <!-- Logo "O Pomì." che entra dopo la copertura -->
-      <a-plane id="logo" class="ui" src="#img-logo" width="0.55" height="0.1425"
-               position="0.215 0.8 0.02"
+      <a-plane id="logo" class="ui" src="#img-logo" width="0.62" height="0.1606"
+               position="0.2 0.49 0.02"
                material="shader: flat; transparent: true; opacity: 0; alphaTest: 0.01; depthWrite: false"></a-plane>
 
       <!-- Carosello prodotti (creato da app.js) -->
-      <a-entity id="carousel" position="0 -0.08 0.03"></a-entity>
+      <a-entity id="carousel" position="0 -0.06 0.03"></a-entity>
 
       <!-- Barra inferiore + pulsanti -->
-      <a-plane id="bar" class="ui" src="#img-bar" width="1.04" height="0.3"
-               position="0 -0.737 0.035"
+      <a-plane id="bar" class="ui" src="#img-bar" width="1.04" height="0.56"
+               position="0 -0.606 0.035"
                material="shader: flat; transparent: true; opacity: 0; depthWrite: false"></a-plane>
 
       <a-plane id="btn-prodotti" class="ui clickable" data-url="https://www.pomionline.it/it/prodotti/"
-               src="#img-btn-prodotti" width="0.315" height="0.09975" position="-0.33 -0.8 0.04"
+               src="#img-btn-prodotti" width="0.46" height="0.1457" position="-0.24 -0.635 0.04"
                material="shader: flat; transparent: true; opacity: 0; alphaTest: 0.01; depthWrite: false"></a-plane>
       <a-plane id="btn-ricette" class="ui clickable" data-url="https://www.pomionline.it/it/ricette/"
-               src="#img-btn-ricette" width="0.315" height="0.09975" position="0 -0.8 0.04"
+               src="#img-btn-ricette" width="0.46" height="0.1457" position="0.24 -0.635 0.04"
                material="shader: flat; transparent: true; opacity: 0; alphaTest: 0.01; depthWrite: false"></a-plane>
       <a-plane id="btn-foodservice" class="ui clickable" data-url="https://www.pomionline.it/it/food-service/"
-               src="#img-btn-foodservice" width="0.315" height="0.09975" position="0.33 -0.8 0.04"
+               src="#img-btn-foodservice" width="0.46" height="0.1457" position="0 -0.79 0.04"
                material="shader: flat; transparent: true; opacity: 0; alphaTest: 0.01; depthWrite: false"></a-plane>
     </a-entity>
   </a-scene>
